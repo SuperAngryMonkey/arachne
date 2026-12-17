@@ -6,10 +6,10 @@ A Tailscale MCP server. An agent can see every machine on the tailnet, which
 are offline or about to lose their key, who advertises which routes, what the
 policy file says and how DNS is set up — without opening the admin console.
 
-**Read-only by default.** With `ARACHNE_ENABLE_WRITE=1` it can also approve a
-machine, set tags, change enabled routes, and expire or pin a node key, each
-behind `confirm=true`. It cannot remove a machine, edit the policy file or
-create keys; no such tools exist.
+**Read-only by default.** With `ARACHNE_ENABLE_WRITE=1` it runs the tailnet:
+approve, tag, rename and remove machines, change routes and key expiry, create
+and revoke auth keys, change DNS, and replace the policy file. Every write
+needs `confirm=true` and first says what it would do.
 
 ## Tools
 
@@ -25,16 +25,29 @@ create keys; no such tools exist.
 | `arachne_list_users` | People on the tailnet |
 | `arachne_get_settings` | Tailnet-wide settings |
 
-Write tools, only when enabled: `arachne_authorize_device`,
-`arachne_set_device_tags`, `arachne_set_device_routes`,
-`arachne_set_key_expiry`, `arachne_expire_device_key`.
+Write tools, only when enabled:
+
+| Tool | Does |
+|---|---|
+| `arachne_authorize_device` | Approve or un-approve a machine |
+| `arachne_set_device_tags` | Replace a machine's tags |
+| `arachne_set_device_routes` | Replace enabled subnet routes / exit node |
+| `arachne_set_key_expiry` | Turn node-key expiry off or on |
+| `arachne_expire_device_key` | Expire a node key now |
+| `arachne_rename_device` | Change the MagicDNS name |
+| `arachne_remove_device` | Remove a machine from the tailnet |
+| `arachne_create_auth_key` | New auth key, written to a private file |
+| `arachne_revoke_key` | Revoke an auth key or API token |
+| `arachne_set_dns` | Nameservers, search domains, MagicDNS |
+| `arachne_set_policy` | Replace the policy file: validated, backed up, conflict-checked |
 
 ## Setup
 
 1. Tailscale admin console → Settings → OAuth clients → Generate. For a
    read-only install tick the **Read** boxes only (Devices: Core, Routes;
-   Policy File; DNS; Keys: Auth Keys; Users; Feature Settings). Add the
-   matching **Write** boxes for Devices only if you will enable writes.
+   Policy File; DNS; Keys: Auth Keys; Users; Feature Settings). For writes, tick
+   **Write** on the same rows for whatever you want arachne to change. Auth
+   keys made by an OAuth client must carry tags the client owns.
 2. Save the result where only you can read it:
 
 ```sh

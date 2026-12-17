@@ -5,8 +5,9 @@ arachne — a Tailscale MCP. She knows every thread in the web.
 An agent answers the questions the Tailscale admin console is opened for:
 which machines are on the tailnet, which are offline or about to lose their
 key, who advertises which subnet routes, what the policy file says, how DNS is
-set up. With writes switched on it can also approve a machine, set its tags,
-change its enabled routes, and expire or pin its key.
+set up. With writes switched on it also runs the tailnet: approve, tag, rename
+and remove machines, change routes and key expiry, create and revoke auth
+keys, change DNS, and replace the policy file.
 
 Containment:
   - READ BY DEFAULT   write tools are not registered at all unless
@@ -14,8 +15,11 @@ Containment:
                       the tailnet through this server.
   - CONFIRM GATE      every write needs confirm=true and says first what it
                       would do.
-  - NO DESTRUCTION    there is no tool to delete a machine, edit the policy
-                      file, or mint an auth key. Those stay in the console.
+  - POLICY SAFETY     a policy change is validated by Tailscale, the current
+                      file is backed up, and the write is refused if the file
+                      changed underneath (If-Match).
+  - NO SECRETS OUT    a new auth key is written to a 600 file under the config
+                      dir; tool results carry the path, never the key.
   - SCOPED CREDENTIAL use a Tailscale OAuth client limited to the scopes you
                       want (read-only scopes for a read-only install). An API
                       access token also works but carries your full rights.
@@ -41,7 +45,7 @@ from pathlib import Path
 import requests
 from mcp.server.fastmcp import FastMCP
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 CONFIG_DIR = Path(os.environ.get("ARACHNE_CONFIG_DIR", Path.home() / ".config" / "arachne"))
 CRED_FILE = Path(os.environ.get("ARACHNE_CREDENTIALS", CONFIG_DIR / "credentials.json"))
@@ -129,7 +133,8 @@ def _api(method: str, path: str, **kw) -> tuple[object, int]:
     r = None
     for attempt in range(4):
         r = requests.request(method, f"{API}{path}", headers=headers, timeout=HTTP_TIMEOUT, **kw)
-        if r.status_code == 429 or r.status_code >= 500:
+        # 429 always; 5xx for GET only, so a write is never sent twice.
+        if r.status_code == 429 or (r.status_code >= 500 and method == "GET"):
             time.sleep(2 * (attempt + 1))
             continue
         break
@@ -517,8 +522,203 @@ def arachne_expire_device_key(device: str, confirm: bool = False) -> str:
                   "/expire", None)
 
 
+def arachne_rename_device(device: str, new_name: str, confirm: bool = False) -> str:
+    """Change a machine's tailnet name (the MagicDNS label). Anything that
+    reaches it by the old name stops resolving.
+
+    Args:
+        device: Short name, hostname, Tailscale IP or id.
+        new_name: The new short name.
+        confirm: Must be true to act.
+    """
+    return _write(device, f"rename to {new_name!r}", confirm, "/name", {"name": new_name})
+
+
+def arachne_remove_device(device: str, confirm: bool = False) -> str:
+    """Remove a machine from the tailnet. It cannot come back without someone
+    logging it in again at the machine. The preview says whether it is online
+    right now, since a live box is rarely the one you mean.
+
+    Args:
+        device: Short name, hostname, Tailscale IP or id.
+        confirm: Must be true to act.
+    """
+    d, err = _resolve(device)
+    if err:
+        return err
+    name, did = _short(d), d.get("nodeId") or d.get("id")
+    state = "ONLINE NOW" if _online(d) else f"offline, last seen {d.get('lastSeen')}"
+    if not confirm:
+        return (f"would REMOVE {name} ({did}; {state}) from the tailnet. This cannot be undone "
+                f"from here. Nothing changed — call again with confirm=true.")
+    body, code = _api("DELETE", f"/device/{did}")
+    ok = code in (200, 204)
+    _audit("WRITE" if ok else "WRITE-FAILED", f"remove device | {name} | {did} | {code}")
+    return f"done: removed {name} from the tailnet" if ok else _err("remove device", code, body)
+
+
+def arachne_create_auth_key(description: str, tags: list[str], reusable: bool = False,
+                            ephemeral: bool = False, preauthorized: bool = True,
+                            expiry_days: int = 1, confirm: bool = False) -> str:
+    """Create an auth key for joining machines to the tailnet. The key is
+    written to a private file on this machine and its path is returned; the
+    key itself is never returned.
+
+    Args:
+        description: What the key is for (shown in the admin console).
+        tags: Tags the joined machines get, e.g. ["tag:server"]. Required when
+            arachne runs on an OAuth client.
+        reusable: Allow more than one machine to use it.
+        ephemeral: Machines are removed automatically when they go offline.
+        preauthorized: Skip manual approval for machines using this key.
+        expiry_days: Lifetime of the key, 1 to 90 (default 1).
+        confirm: Must be true to act.
+    """
+    tags = [t if t.startswith("tag:") else f"tag:{t}" for t in tags if t.strip()]
+    days = max(1, min(int(expiry_days), 90))
+    what = (f"create a {'reusable' if reusable else 'single-use'}"
+            f"{' ephemeral' if ephemeral else ''} auth key, tags {tags or 'none'}, {days}d")
+    if not confirm:
+        return f"would {what}. Nothing changed — call again with confirm=true."
+    create = {"reusable": reusable, "ephemeral": ephemeral, "preauthorized": preauthorized}
+    if tags:
+        create["tags"] = tags
+    body, code = _api("POST", _tn("/keys"), json={
+        "capabilities": {"devices": {"create": create}},
+        "expirySeconds": days * 86400, "description": description[:50]})
+    if code not in (200, 201) or not isinstance(body, dict) or not body.get("key"):
+        _audit("WRITE-FAILED", f"create auth key | {description} | {code}")
+        return _err("create auth key", code, body)
+    kdir = CONFIG_DIR / "auth-keys"
+    kdir.mkdir(parents=True, exist_ok=True)
+    kdir.chmod(0o700)
+    f = kdir / f"{body.get('id', 'key')}.txt"
+    f.write_text(body["key"] + "\n", encoding="utf-8")
+    f.chmod(0o600)
+    _audit("WRITE", f"create auth key | {description} | {body.get('id')} | {code}")
+    return (f"done: auth key {body.get('id')} created, expires {body.get('expires')}. "
+            f"The key is in {f} (read it there; remove the file once used).")
+
+
+def arachne_revoke_key(key_id: str, confirm: bool = False) -> str:
+    """Revoke an auth key or API token by id (from arachne_list_keys).
+    Machines already joined with it stay joined.
+
+    Args:
+        key_id: The key's id, not its secret.
+        confirm: Must be true to act.
+    """
+    if not confirm:
+        return f"would revoke key {key_id}. Nothing changed — call again with confirm=true."
+    body, code = _api("DELETE", _tn(f"/keys/{requests.utils.quote(key_id, safe='')}"))
+    ok = code in (200, 204)
+    _audit("WRITE" if ok else "WRITE-FAILED", f"revoke key | {key_id} | {code}")
+    return f"done: revoked key {key_id}" if ok else _err("revoke key", code, body)
+
+
+def arachne_set_dns(nameservers: list[str] | None = None, search_paths: list[str] | None = None,
+                    magic_dns: bool | None = None, confirm: bool = False) -> str:
+    """Change tailnet DNS. Each argument you pass REPLACES that setting whole;
+    the ones you leave out are untouched. Bad nameservers break name
+    resolution for every machine that accepts tailnet DNS.
+
+    Args:
+        nameservers: Global nameserver IPs, e.g. ["1.1.1.1", "1.0.0.1"].
+        search_paths: Search domains.
+        magic_dns: Turn MagicDNS on or off.
+        confirm: Must be true to act.
+    """
+    steps = []
+    if nameservers is not None:
+        steps.append(("nameservers", "/dns/nameservers", {"dns": nameservers}))
+    if search_paths is not None:
+        steps.append(("search paths", "/dns/searchpaths", {"searchPaths": search_paths}))
+    if magic_dns is not None:
+        steps.append(("MagicDNS", "/dns/preferences", {"magicDNS": magic_dns}))
+    if not steps:
+        return "nothing to change — pass nameservers, search_paths and/or magic_dns"
+    plan = "; ".join(f"{n} -> {list(p.values())[0]}" for n, _, p in steps)
+    if not confirm:
+        return f"would set {plan}. Nothing changed — call again with confirm=true."
+    done = []
+    for name, path, payload in steps:
+        body, code = _api("POST", _tn(path), json=payload)
+        ok = code in (200, 204)
+        _audit("WRITE" if ok else "WRITE-FAILED", f"set dns {name} | {json.dumps(payload)} | {code}")
+        if not ok:
+            return (f"{_err(f'set {name}', code, body)}"
+                    + (f" (already applied: {', '.join(done)})" if done else ""))
+        done.append(name)
+    return f"done: set {plan}"
+
+
+def _policy_fetch() -> tuple[str | None, str | None, str | None]:
+    """(policy text, etag, error) — the raw file, so a backup is byte-exact."""
+    token, err = _bearer()
+    if err:
+        return None, None, err
+    r = requests.get(f"{API}{_tn('/acl')}", timeout=HTTP_TIMEOUT,
+                     headers={"Authorization": f"Bearer {token}", "Accept": "application/hujson"})
+    if r.status_code != 200:
+        return None, None, _err("GET policy file", r.status_code, {})
+    return r.text, r.headers.get("ETag"), None
+
+
+def arachne_set_policy(policy: str, confirm: bool = False) -> str:
+    """Replace the tailnet policy file (ACLs, groups, tag owners, SSH rules).
+    A wrong policy can cut every machine off from every other, including the
+    path you are using. The new text is validated by Tailscale first, the
+    current file is saved to a backup, and the write is refused if the file
+    changed since it was read.
+
+    Args:
+        policy: The complete new policy file, JSON or HuJSON.
+        confirm: Must be true to act. Without it the policy is validated only.
+    """
+    token, err = _bearer()
+    if err:
+        return err
+    hdr = {"Authorization": f"Bearer {token}", "Content-Type": "application/hujson",
+           "Accept": "application/json"}
+    v = requests.post(f"{API}{_tn('/acl/validate')}", data=policy.encode("utf-8"),
+                      headers=hdr, timeout=HTTP_TIMEOUT)
+    try:
+        vbody = v.json() if v.content else {}
+    except ValueError:
+        vbody = {}
+    if v.status_code != 200 or (isinstance(vbody, dict) and vbody.get("message")):
+        return ("policy rejected by Tailscale's validator, nothing changed: "
+                + " ".join(str(vbody.get("message") or v.status_code).split())[:400]
+                + (f" {json.dumps(vbody.get('data'))[:400]}" if vbody.get("data") else ""))
+    current, etag, perr = _policy_fetch()
+    if perr:
+        return perr
+    if current.strip() == policy.strip():
+        return "the policy file already has exactly this content — nothing to do"
+    if not confirm:
+        return (f"policy is valid ({len(policy)} chars, current is {len(current)} chars). "
+                f"Nothing changed — call again with confirm=true to replace it.")
+    bdir = CONFIG_DIR / "policy-backups"
+    bdir.mkdir(parents=True, exist_ok=True)
+    backup = bdir / f"policy-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.hujson"
+    backup.write_text(current, encoding="utf-8")
+    if etag:
+        hdr["If-Match"] = etag
+    r = requests.post(f"{API}{_tn('/acl')}", data=policy.encode("utf-8"), headers=hdr,
+                      timeout=HTTP_TIMEOUT)
+    ok = r.status_code == 200
+    _audit("WRITE" if ok else "WRITE-FAILED", f"set policy | backup {backup} | {r.status_code}")
+    if r.status_code == 412:
+        return "refused: the policy file changed since it was read — re-read it and try again"
+    if not ok:
+        return _err("set policy", r.status_code, {})
+    return f"done: policy file replaced. Previous version saved to {backup}"
+
+
 WRITE_TOOLS = (arachne_authorize_device, arachne_set_device_tags, arachne_set_device_routes,
-               arachne_set_key_expiry, arachne_expire_device_key)
+               arachne_set_key_expiry, arachne_expire_device_key, arachne_rename_device,
+               arachne_remove_device, arachne_create_auth_key, arachne_revoke_key,
+               arachne_set_dns, arachne_set_policy)
 if ENABLE_WRITE:
     for _fn in WRITE_TOOLS:
         mcp.tool()(_safe(_fn))

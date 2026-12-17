@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "arachne-mcp"
-version = "0.1.0"
-description = "A Tailscale MCP server: machines, routes, keys, policy file and DNS. Read-only unless writes are switched on; no delete, no policy edits, no key minting."
+version = "0.2.0"
+description = "A Tailscale MCP server: machines, routes, keys, policy file and DNS. Read-only unless writes are switched on."
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "800 Pound Gorilla Inc.", email = "james@bigassmonkey.com" }]

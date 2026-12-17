@@ -14,6 +14,6 @@ James Smith ("Ghost"), 800 Pound Gorilla Inc. The assistant persona is Cyrano.
 
 ## What this is
 
-A Tailscale API MCP. Read tools always; five machine-level write tools only
-when `ARACHNE_ENABLE_WRITE=1`. Do not add machine removal, policy-file writes
-or key creation without Ghost asking for it.
+A Tailscale API MCP. Read tools always; eleven write tools (machines, keys,
+DNS, policy file) only when `ARACHNE_ENABLE_WRITE=1`, each confirm-gated.
+Keep the policy path's validate / backup / If-Match steps intact.

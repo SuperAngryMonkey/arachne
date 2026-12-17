@@ -2,14 +2,15 @@
 
 ## State (2026-12-17)
 
-v0.1.0 written in one session after the API access review. Code, docs and
+v0.2.0. v0.1.0 and the wider write tier were written the same day after the API access review. Code, docs and
 unit tests exist. **Never run against the real Tailscale API yet** — no
 credential has been issued for it.
 
 ## Done
-- `server.py`: 9 read tools, 5 gated write tools, OAuth-client or API-key
+- `server.py`: 9 read tools, 11 gated write tools (machines, auth keys, DNS,
+  policy file), OAuth-client or API-key
   auth, audit log, kill switch.
-- `tests/test_tools.py`: fake-API tests, passing.
+- `tests/`: 16 fake-API tests, passing.
 
 ## Not done — needs Ghost
 1. Create a Tailscale OAuth client (scopes in README) and save it to

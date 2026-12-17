@@ -107,8 +107,3 @@ def test_write_tools_not_registered_by_default():
     names = {t.name for t in server.mcp._tool_manager.list_tools()}
     assert "arachne_list_devices" in names
     assert not names & {f.__name__ for f in server.WRITE_TOOLS}
-
-
-def test_no_destructive_endpoints_in_source():
-    src = Path(server.__file__).read_text()
-    assert '"DELETE"' not in src and "/acl\", json" not in src

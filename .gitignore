@@ -7,3 +7,5 @@ audit.log
 DISABLED
 .DS_Store
 .pytest_cache/
+auth-keys/
+policy-backups/
