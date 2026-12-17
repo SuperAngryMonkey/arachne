@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+dist/
+*.egg-info/
+credentials.json
+audit.log
+DISABLED
+.DS_Store
+.pytest_cache/

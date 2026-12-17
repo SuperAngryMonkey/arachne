@@ -1,0 +1,27 @@
+# HANDOFF — arachne
+
+## State (2026-12-17)
+
+v0.1.0 written in one session after the API access review. Code, docs and
+unit tests exist. **Never run against the real Tailscale API yet** — no
+credential has been issued for it.
+
+## Done
+- `server.py`: 9 read tools, 5 gated write tools, OAuth-client or API-key
+  auth, audit log, kill switch.
+- `tests/test_tools.py`: fake-API tests, passing.
+
+## Not done — needs Ghost
+1. Create a Tailscale OAuth client (scopes in README) and save it to
+   `~/.config/arachne/credentials.json`.
+2. Add `arachne` to the Claude desktop config. Decide whether writes are on.
+
+## Not done — next session
+- Live smoke test. Endpoint paths and response field names are from the
+  Tailscale API documentation as remembered, not from observed responses;
+  check `/dns/split-dns`, `/settings`, `/users` and the `connectedToControl`
+  field first.
+- pithos and precious each call the Tailscale API themselves; consider
+  whether they should share one credential convention.
+- Decide on publish and switch LICENSE to MIT if so. Check PyPI for
+  `arachne-mcp` first.
