@@ -7,7 +7,7 @@ the write tools are registered only when `ARACHNE_ENABLE_WRITE=1`, so a
 default install exposes nothing that changes the tailnet.
 
 **v0.2 widened the writes.** v0.1 stopped at approve, tag, routes and key
-expiry. Ghost asked the same day for it to "actually do things", so removal,
+expiry. v0.2 added the changes an operator needs day to day: removal,
 auth keys, DNS and the policy file were added, each with the guard that fits:
 
 - Remove a machine: the preview states whether it is online right now.

@@ -24,5 +24,6 @@ credential has been issued for it.
   field first.
 - pithos and precious each call the Tailscale API themselves; consider
   whether they should share one credential convention.
-- Decide on publish and switch LICENSE to MIT if so. Check PyPI for
-  `arachne-mcp` first.
+- Published to GitHub (public, MIT) 2026-12-17. PyPI name is
+  `arachne-tailscale-mcp` (`arachne-mcp` is taken). PyPI release after the
+  live smoke test.

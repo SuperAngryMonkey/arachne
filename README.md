@@ -11,6 +11,10 @@ approve, tag, rename and remove machines, change routes and key expiry, create
 and revoke auth keys, change DNS, and replace the policy file. Every write
 needs `confirm=true` and first says what it would do.
 
+> **Status: alpha.** The tools and their guards are covered by unit tests against a
+> simulated Tailscale API; it has not yet been run against a live tailnet. Try it
+> read-only first, and open an issue if an endpoint or field doesn't match.
+
 ## Tools
 
 | Tool | Answers |
@@ -74,3 +78,7 @@ chmod 600 ~/.config/arachne/credentials.json
   `ARACHNE_CONFIG_DIR`.
 - "Online" is Tailscale's control-plane flag when the API returns it,
   otherwise "seen in the last five minutes".
+
+## License
+
+MIT © 2026 800 Pound Gorilla Inc.
