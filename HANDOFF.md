@@ -3,8 +3,10 @@
 ## State (2026-12-17)
 
 v0.2.0. v0.1.0 and the wider write tier were written the same day after the API access review. Code, docs and
-unit tests exist. **Never run against the real Tailscale API yet** — no
-credential has been issued for it.
+unit tests exist. Live read test passed 2026-12-18 against the real tailnet (OAuth client,
+read+write scopes): status, devices, device, routes, keys, users, DNS, settings,
+policy all OK. Write previews OK; no live write run yet. Added to the Claude
+desktop config with ARACHNE_ENABLE_WRITE=1.
 
 ## Done
 - `server.py`: 9 read tools, 11 gated write tools (machines, auth keys, DNS,
